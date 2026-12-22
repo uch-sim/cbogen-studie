@@ -249,7 +249,7 @@ async function send(rec) {
     } catch (e) { return false; }
   }
   try {
-    await fetch(ENDPOINT, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(rec), keepalive: true });
+    await fetch(ENDPOINT, { method: 'POST', mode: 'no-cors', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(rec) });
     return true;
   } catch (e) { return false; }
 }
