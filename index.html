@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C-Bogen-Simulator · Studie</title>
+<meta name="claude:search" content="Studienversion eines C-Bogen-Röntgensimulators für die Marknagelung einer pertrochantären Femurfraktur. Teilnehmende willigen ein, geben ihre Erfahrung an, versorgen die Fraktur unter simulierter Durchleuchtung, beantworten kurze Fragen und sehen danach ihr Ergebnis mit 3D-Femur und Spitze-Apex-Abstand. Dunkle OP-Software-Oberfläche mit Monitoren.">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "dicom-parser": "https://cdn.jsdelivr.net/npm/dicom-parser@1.8.21/+esm"
+} }
+</script>
+<style>
+  :root {
+    --bg: #12161b; --panel: #1a1f26; --panel2: #212832; --line: #2e3742; --text: #dfe6ee; --dim: #94a0ad;
+    --accent: #4d8fe6; --ok: #49c37a; --warn: #e8b23f; --bad: #e5604f; --xray: #ffd27a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; z-index: 0; }
+  #app { position: relative; z-index: 1; height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; pointer-events: none; }
+  #app > * { pointer-events: auto; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .brand { display: flex; flex-direction: column; min-width: 0; flex: 1 1 280px; }
+  .brand b { font-size: 15px; letter-spacing: .2px; }
+  .brand span { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .fx { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+  .fx select { max-width: 300px; padding: 5px 8px; border-color: #47566a; }
+  button, select { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; cursor: pointer; }
+  button:hover { border-color: #47566a; background: #27303b; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.primary { background: #6b4a12; border-color: #a5781f; color: #ffe8bd; font-weight: 600; }
+  button.primary:hover { background: #80591a; }
+  button.on { background: #6b2018; border-color: #c2402f; color: #ffd9d2; }
+  button.act { background: #1d3f6e; border-color: var(--accent); color: #e3eeff; }
+  kbd { font: 11px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.08); border-radius: 4px; padding: 0 4px; margin-left: 4px; color: var(--dim); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 33vw); gap: 8px; padding: 8px; min-height: 0; pointer-events: none; }
+  main > * { pointer-events: auto; }
+  #stage { position: relative; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; min-height: 240px; touch-action: none; }
+  .slot { position: absolute; inset: 0; }
+  #v3d { cursor: grab; }
+  #v3d.grab { cursor: grabbing; }
+  #v3d.handle { cursor: pointer; }
+  .hud { position: absolute; left: 8px; top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+  .chip { background: rgba(14,18,23,.78); border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; font-size: 12px; color: var(--text); }
+  .chip b { color: var(--xray); font-weight: 600; }
+  .chip.hit { border-color: var(--bad); background: rgba(84,22,16,.88); color: #ffe1dc; }
+  .chip.hit b { color: #fff; }
+  .chip.lock { border-color: var(--warn); background: rgba(74,54,12,.9); color: #ffeec7; max-width: 420px; }
+  #tip { position: absolute; right: 8px; bottom: 8px; max-width: 60%; text-align: right; pointer-events: none; }
+  #camBar { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 70%; }
+  #camBar button { padding: 3px 8px; font-size: 12px; background: rgba(26,31,38,.85); }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(18,22,27,.92); z-index: 3; }
+  /* femur alone in 3D (key K): right half of the stage, beside the OR view;
+     the GL canvas shows through both slots */
+  #femur { position: absolute; top: 0; bottom: 0; left: 50%; right: 0; z-index: 2; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; border-left: 1px solid var(--line); }
+  #femur[hidden] { display: none; }
+  .fem-head, .fem-bar { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 6px 10px; background: rgba(20,25,31,.94); }
+  .fem-head { border-bottom: 1px solid var(--line); }
+  .fem-bar { border-top: 1px solid var(--line); }
+  .fem-head .note { margin: 0; flex: 1; min-width: 0; }
+  .fem-head button { padding: 3px 9px; }
+  .fem-slot { position: relative; min-height: 0; cursor: grab; touch-action: none; }
+  .fem-slot:active { cursor: grabbing; }
+  #stage.fem-open #v3d { right: 50%; }
+  #stage.fem-open .hud { right: calc(50% + 8px); }
+  #stage.fem-open #camBar { top: auto; bottom: 8px; left: 8px; right: calc(50% + 8px); max-width: none; justify-content: flex-start; }
+  #stage.fem-open #tip { bottom: 46px; right: calc(50% + 8px); max-width: calc(50% - 24px); }
+  .fem-legend { position: absolute; right: 8px; top: 8px; display: grid; gap: 2px; padding: 6px 8px; background: rgba(14,18,23,.72); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; pointer-events: none; }
+  .fem-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .fem-bar label { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+  .fem-bar input[type=range] { width: 140px; accent-color: var(--accent); }
+  .fem-bar output { font: 12px ui-monospace, Menlo, monospace; color: var(--text); min-width: 38px; }
+  .fem-views { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .fem-views button { border: none; border-radius: 0; padding: 4px 9px; font-size: 12px; }
+  #loading .box { width: min(360px, 80%); }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #monitors { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; min-height: 0; }
+  .monitor { position: relative; margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; min-height: 150px; }
+  .monitor.live { border-color: #c2402f; box-shadow: 0 0 0 1px #c2402f inset; }
+  .monitor .slot { inset: 0 0 26px 0; }
+  .monitor figcaption { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--panel); border-top: 1px solid var(--line); font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; }
+  .monitor figcaption b { color: var(--text); }
+  .ovl { position: absolute; inset: 0 0 26px 0; pointer-events: none; font: 11px ui-monospace, Menlo, monospace; color: #cfd6de; }
+  .ovl .tl, .ovl .tr, .ovl .bl, .ovl .br { position: absolute; padding: 6px 8px; text-shadow: 0 1px 2px #000; }
+  .ovl .tl { left: 0; top: 0; } .ovl .tr { right: 0; top: 0; text-align: right; } .ovl .bl { left: 0; bottom: 0; } .ovl .br { right: 0; bottom: 0; text-align: right; }
+  .ovl .dir { position: absolute; font: 600 11px system-ui, sans-serif; color: var(--xray); text-shadow: 0 1px 2px #000; transform: translate(-50%, -50%); white-space: nowrap; }
+  .ovl .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #5d6875; font: 12px system-ui, sans-serif; text-align: center; padding: 10px; }
+  .ovl .xr { position: absolute; right: 8px; top: 38px; color: #ff6b57; font: 700 11px system-ui; display: none; }
+  .monitor.live .ovl .xr { display: block; }
+  #dock { background: var(--panel); border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 33vw); min-height: 0; max-height: 40vh; }
+  #dock .left { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  .tabs { display: flex; gap: 2px; padding: 6px 8px 0; flex-wrap: wrap; }
+  .tabs button { border-radius: 7px 7px 0 0; border-bottom: none; background: transparent; color: var(--dim); padding: 6px 10px; }
+  .tabs button.active { background: var(--panel2); color: var(--text); border-color: var(--line); }
+  .panes { background: var(--panel2); border-top: 1px solid var(--line); overflow: auto; padding: 10px 12px; flex: 1; min-height: 0; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 18px; }
+  .grid h4.sub { grid-column: 1 / -1; margin: 6px 0 -2px; font-size: 11px; color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+  .ctl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+  .ctl label { color: var(--dim); font-size: 12px; }
+  .ctl output { font: 12px ui-monospace, Menlo, monospace; color: var(--text); min-width: 54px; text-align: right; }
+  .ctl input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+  .ctl .why, .ctl .st { grid-column: 1 / -1; font-size: 11.5px; line-height: 1.3; }
+  .ctl .why { color: var(--warn); }
+  .ctl .why::before { content: "gesperrt · "; font-weight: 600; }
+  .ctl.locked label, .ctl.locked output { opacity: .55; }
+  .ctl input[type=range]:disabled { opacity: .4; cursor: not-allowed; }
+  .ctl .st { color: var(--dim); }
+  .ctl .st.ok { color: var(--ok); } .ctl .st.bad { color: var(--bad); } .ctl .st.warn { color: var(--warn); }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 8px 0 2px; }
+  .row .lbl { color: var(--dim); font-size: 12px; margin-right: 2px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg button { border: none; border-radius: 0; padding: 5px 9px; }
+  .seg button.sel { background: var(--accent); color: #fff; }
+  .note { color: var(--dim); font-size: 12px; margin: 6px 0 0; }
+  #checks { overflow: auto; padding: 10px 12px; min-height: 0; }
+  #checks h3 { margin: 0 0 6px; font-size: 13px; }
+  #checks h4 { margin: 10px 0 4px; font-size: 12px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+  .ck { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: baseline; padding: 2px 0; }
+  .ck .d { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); align-self: center; }
+  .ck.ok .d { background: var(--ok); } .ck.warn .d { background: var(--warn); } .ck.bad .d { background: var(--bad); }
+  .ck .v { font: 12px ui-monospace, Menlo, monospace; color: var(--text); }
+  .learn h3 { margin: 4px 0 6px; font-size: 14px; }
+  .learn ol { margin: 0; padding-left: 18px; }
+  .learn li { margin: 0 0 6px; }
+  .learn a { color: #8fb8ff; }
+  .learn .src { color: var(--dim); font-size: 12px; margin-top: 8px; }
+  .dose { color: var(--dim); font: 12px ui-monospace, Menlo, monospace; }
+
+  /* ---------- study mode ---------- */
+  html.study #fxSel, html.study .fx { display: none !important; }
+  html.study body:not(.reveal) #btnSkin, html.study body:not(.reveal) #btnFemur, html.study body:not(.reveal) .study-hide { display: none !important; }
+  html.study #pane-red .note, html.study #pane-imp .note { display: none; }
+  #studyCard fieldset textarea { font: 15px/1.4 system-ui, sans-serif; padding: 8px; margin-top: 6px; }
+  #practiceBar { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 999px; background: #1d3f6e; border: 1px solid var(--accent); color: #e3eeff; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+  #practiceBar button { padding: 4px 10px; border-radius: 999px; white-space: nowrap; font-size: 12px; }
+  #practiceBar { white-space: nowrap; font-size: 12px; gap: 6px; padding: 4px 6px 4px 12px; bottom: 6px; max-width: calc(100vw - 16px); }
+  @media (max-width: 760px) { #practiceBar > span { display: none; } }
+  #studyOv { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(10,13,17,.82); padding: 16px; }
+  #studyCard { width: min(640px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; font-size: 15px; line-height: 1.5; }
+  #studyCard h2 { margin: 0 0 10px; font-size: 22px; line-height: 1.2; }
+  #studyCard p { margin: 0 0 12px; }
+  #studyCard .warn { color: var(--warn); }
+  #studyCard fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 10px 12px; }
+  #studyCard legend { padding: 0 4px; font-weight: 600; }
+  #studyCard .opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  #studyCard .opts label, #studyCard .scale label { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); cursor: pointer; min-height: 40px; }
+  #studyCard .opts label:has(input:checked), #studyCard .scale label:has(input:checked) { border-color: var(--accent); background: #1d3f6e; }
+  #studyCard .scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+  #studyCard .scale label { justify-content: center; }
+  #studyCard .scale input { position: absolute; opacity: 0; }
+  #studyCard .scale label:focus-within { outline: 2px solid var(--accent); }
+  #studyCard .scale-key { display: flex; justify-content: space-between; color: var(--dim); font-size: 13px; }
+  #studyCard .consent { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); cursor: pointer; }
+  #studyCard .consent input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+  #studyCard .go { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  #studyCard .go button { padding: 10px 16px; font-size: 15px; }
+  #studyCard button:disabled { opacity: .5; cursor: not-allowed; }
+  #studyCard textarea { width: 100%; font: 12px ui-monospace, Menlo, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+  #checks ol.task { margin: 0 0 8px; padding-left: 18px; font-size: 13px; }
+  #checks ol.task li { margin-bottom: 4px; }
+  #checks button.wide { width: 100%; padding: 10px; font-size: 14px; margin-top: 8px; }
+  :is(#checks, #studyCard) .big { display: grid; gap: 2px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); margin-bottom: 8px; }
+  :is(#checks, #studyCard) .big b { font-size: 28px; line-height: 1.1; }
+  :is(#checks, #studyCard) .big small, :is(#checks, #studyCard) .res small { color: var(--dim); font-size: 11px; display: block; }
+  :is(#checks, #studyCard) .big.ok b { color: var(--ok); } :is(#checks, #studyCard) .big.warn b { color: var(--warn); } :is(#checks, #studyCard) .big.bad b { color: var(--bad); }
+  :is(#checks, #studyCard) .res { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  :is(#checks, #studyCard) .res b { white-space: nowrap; }
+  :is(#checks, #studyCard) .res.ok b { color: var(--ok); } :is(#checks, #studyCard) .res.warn b { color: var(--warn); } :is(#checks, #studyCard) .res.bad b { color: var(--bad); }
+  #checks .seg2 { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+  #checks .seg2 button { border: none; border-radius: 0; padding: 9px; font-size: 13px; }
+  #checks .seg2 button.sel { background: var(--accent); color: #fff; }
+  #checks table.cmp { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 6px 0 4px; }
+  #checks table.cmp th { text-align: right; color: var(--dim); font-weight: 600; padding: 3px 4px; }
+  #checks table.cmp td { padding: 4px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  #checks table.cmp td:first-child { text-align: left; white-space: normal; color: var(--dim); }
+  #checks table.cmp td:last-child { color: var(--ok); }
+  #checks ul.tips { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; }
+  #checks ul.tips li { margin-bottom: 6px; }
+
+  /* colour code of the C-arm rotations (same colours on the device) */
+  .c-orb, .c-orb label { color: #f39a2b !important; } .c-swi, .c-swi label { color: #35b56a !important; } .c-ang, .c-ang label { color: #a877ff !important; }
+  .c-orb b, .c-swi b, .c-ang b { color: inherit; }
+  .ctl.c-orb input[type=range] { accent-color: #f39a2b; } .ctl.c-swi input[type=range] { accent-color: #35b56a; } .ctl.c-ang input[type=range] { accent-color: #a877ff; }
+  .row.wrap .seg { flex-wrap: wrap; }
+  /* turning the image on the monitor */
+  .monitor .slot { cursor: grab; touch-action: none; }
+  .monitor.rotating .slot { cursor: grabbing; }
+  #studyCard ol.phases { margin: 0 0 14px; padding-left: 20px; }
+  #studyCard ol.phases li { margin-bottom: 6px; }
+  #studyCard h4 { margin: 12px 0 4px; }
+  #checks .learn { margin-top: 8px; font-size: 12.5px; }
+  #checks .src, #studyCard .src { color: var(--dim); font-size: 11.5px; margin-top: 6px; }
+  #checks .src a { color: #8fb8ff; }
+  /* feature tour in practice mode */
+  #tourBox { position: fixed; z-index: 60; border: 2px solid #ffd166; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); pointer-events: none; transition: all .2s; }
+  #tourBox.none { border-color: transparent; }
+  #tourPop { position: fixed; z-index: 61; background: var(--panel); border: 1px solid #ffd166; border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  #tourPop h4 { margin: 2px 0 6px; font-size: 15px; }
+  #tourPop p { margin: 0 0 10px; }
+  #tourPop .tstep { color: var(--dim); font-size: 11px; }
+  #tourPop .go { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  body.reveal #dock .left { opacity: .35; pointer-events: none; }
+  body.reveal #dock { grid-template-columns: minmax(0, 1fr) minmax(320px, 40vw); max-height: 52vh; }
+  @media (max-width: 900px) {
+    #app { height: auto; min-height: 100vh; }
+    main { grid-template-columns: 1fr; }
+    #stage { height: 58vh; }
+    #monitors { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
+    .monitor { aspect-ratio: 1 / 1.08; min-height: 0; }
+    #dock { grid-template-columns: 1fr; max-height: none; }
+    #dock .left { border-right: none; border-bottom: 1px solid var(--line); }
+    .panes { max-height: none; }
+    .brand span { white-space: normal; }
+    #camBar { top: auto; bottom: 8px; left: 8px; right: 8px; max-width: none; justify-content: center; }
+    #tip { bottom: auto; top: 8px; max-width: 45%; }
+    .fem-head .note { display: none; }
+    #stage.fem-open { height: 88vh; }
+    #femur { left: 0; top: 50%; border-left: none; border-top: 1px solid var(--line); }
+    #stage.fem-open #v3d { right: 0; bottom: 50%; }
+    #stage.fem-open .hud { right: 8px; }
+    #stage.fem-open #camBar { right: 8px; bottom: calc(50% + 8px); max-width: none; justify-content: center; }
+    #stage.fem-open #tip { right: 8px; top: 8px; bottom: auto; }
+    .fem-legend { grid-template-columns: auto auto; gap: 1px 10px; font-size: 11px; padding: 4px 6px; top: auto; bottom: 8px; }
+  }
+  @media (max-width: 480px) {
+    #monitors { grid-template-columns: 1fr; }
+    .monitor { aspect-ratio: 1 / 1.06; }
+    header { padding: 6px 8px; }
+    .actions button { padding: 5px 8px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="app">
+  <header>
+    <div class="brand"><b>C-Bogen-Simulator · Hüfte</b><span id="fxHead">Pertrochantäre Femurfraktur links (AO/OTA 31A2.2) · Rückenlage auf dem Extensionstisch · C-Bogen zwischen den Beinen</span></div>
+    <label class="fx">Fraktur <select id="fxSel" title="Welche Fraktur üben? Ein Wechsel setzt Reposition, Implantat und Bilder zurück."></select></label>
+    <div class="actions">
+      <button id="btnShot" class="primary" title="Einzelbild auslösen">Röntgen<kbd>Leertaste</kbd></button>
+      <button id="btnFluoro" title="Gedrückt halten = Durchleuchtung">Durchleuchten<kbd>F halten</kbd></button>
+      <button id="btnLive" title="Bild folgt jeder Bewegung (Lernmodus, Dosis zählt mit)">Live-Bild</button>
+      <button id="btnLaser" class="on" title="Laser-Fadenkreuz des C-Bogens ein/aus (Taste L)">Laser: an</button>
+      <button id="btnSkin" title="Haut sichtbar / transparent / aus">Haut: sichtbar</button>
+      <button id="btnFemur" title="Femur in 3D neben dem OP-Saal: aktuelle Reposition, Implantate farbig (Taste K)">Femur 3D<kbd>K</kbd></button>
+    </div>
+  </header>
+  <main>
+    <section id="stage">
+      <div id="v3d" class="slot" aria-label="3D-Ansicht des OP-Saals"></div>
+      <div class="hud" id="hud"></div>
+      <div id="camBar"></div>
+      <div id="tip" class="chip" hidden></div>
+      <div id="femur" hidden>
+        <div class="fem-head"><b>Femur 3D</b><span class="note">live · ziehen = drehen · Rad = zoomen · rechte Taste = verschieben</span><button type="button" class="fem-close" title="Femuransicht schließen (K)">Schließen</button></div>
+        <div class="fem-slot" id="slot-fem" aria-label="3D-Ansicht des Femurs"><div class="fem-legend"></div></div>
+        <div class="fem-bar">
+          <label>Knochen-Deckkraft <input type="range" class="fem-opacity" min="0.05" max="1" step="0.05"><output class="fem-opacity-out"></output></label>
+          <label><input type="checkbox" class="fem-canal"> Markraum zeigen</label>
+          <span class="fem-views" role="group" aria-label="Blickrichtung"></span>
+        </div>
+      </div>
+      <div id="loading"><div class="box"><b id="loadTitle">Modell wird berechnet …</b><div class="note" id="loadTxt">Knochen, Haut und Implantate werden aus Formfunktionen vernetzt.</div><div class="bar"><i id="loadBar"></i></div></div></div>
+    </section>
+    <aside id="monitors">
+      <figure class="monitor" id="mon-ap">
+        <div class="slot" id="slot-ap"></div>
+        <div class="ovl" id="ovl-ap"></div>
+        <figcaption><b>Monitor 1 · a.p.</b><span id="cap-ap">noch kein Bild</span></figcaption>
+      </figure>
+      <figure class="monitor" id="mon-ax">
+        <div class="slot" id="slot-ax"></div>
+        <div class="ovl" id="ovl-ax"></div>
+        <figcaption><b>Monitor 2 · axial</b><span id="cap-ax">noch kein Bild</span></figcaption>
+      </figure>
+    </aside>
+  </main>
+  <section id="dock">
+    <div class="left">
+      <nav class="tabs" id="tabs"></nav>
+      <div class="panes" id="panes"></div>
+    </div>
+    <div id="checks"></div>
+  </section>
+</div>
+<div id="studyOv" hidden><div id="studyCard" role="dialog" aria-modal="true"></div></div>
+<script>
+  // >>> Hier die Web-App-URL aus Google Apps Script einfügen (endet auf /exec) <<<
+  window.STUDY_ENDPOINT = 'https://script.google.com/macros/s/AKfycby3iOqr5woVhqv6MT27yqHWQ14P1Va9U99bLrpQscvlyHW-f2SGn_brPZtFAy9nS8GY/exec';
+  // >>> oder: Access Key des splitforms-Formulars einfügen <<<
+  window.STUDY_SPLITFORMS_KEY = '';
+  // study run, or free practice after it (#ueben): full simulator, nothing recorded
+  (function () {
+    var practice = location.hash === '#ueben';
+    window.PRACTICE = practice;
+    window.PRACTICE_FX = 'a3s';
+    window.STUDY = practice ? null : { fx: 'a3s' };
+    document.documentElement.classList.add(practice ? 'practice' : 'study');
+  })();
+</script>
+<script type="module" src="./js/main.js"></script>
+<script type="module" src="./js/study.js"></script>
+</body>
+</html>
