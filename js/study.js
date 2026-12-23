@@ -96,6 +96,7 @@ function closeScreen() { ov.hidden = true; card.innerHTML = ''; }
 function intro() {
   S.phase = 'intro';
   screen(`
+    <div class="langrow"><button type="button" data-lang-toggle translate="no">English</button></div>
     <h2>Studie: Femurnagel im C-Bogen-Simulator</h2>
     <p>Sie versorgen am Simulator eine instabile hüftgelenknahe Femurfraktur mit einem Nagel. Sie sehen nur die Röntgenbilder und die Haut des Patienten – wie im OP. Das dauert etwa 15–20 Minuten. Die Teilnahme ist freiwillig und anonym: Es werden keine Namen, Kontaktdaten oder Geräte-Kennungen gespeichert.</p>
     <ol class="phases">
@@ -109,7 +110,17 @@ function intro() {
         <div class="opts">${NAIL_CATS.map((c, i) => `<label><input type="radio" name="nails" value="${i}" required> ${c}</label>`).join('')}</div>
       </fieldset>
       <div class="go"><button type="submit" class="primary" id="bStart" disabled>Modell wird geladen …</button></div>
-    </form>`);
+    </form>
+    <form class="admin" id="fAdmin" autocomplete="off"><span>Als Admin direkt üben</span><input type="password" id="iAdmin" placeholder="Admin-Passwort" aria-label="Admin-Passwort"><button type="submit">Zur Übungsumgebung</button></form>`);
+  // admin shortcut to the practice mode (convenience only, not a protection)
+  $('fAdmin').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fa = $('fAdmin');
+    const pw = $('iAdmin').value.trim().toLowerCase();
+    // femur: practice with all tools incl. own models from images/CT; skip: practice without them
+    if (pw === 'femur' || pw === 'skip') { try { sessionStorage.setItem('cbs-admin', pw === 'femur' ? '1' : '0'); } catch (err) { /* ignore */ } try { location.hash = 'ueben'; location.reload(); } catch (err) { /* ignore */ } }
+    else { fa.classList.add('bad'); $('iAdmin').value = ''; $('iAdmin').placeholder = 'Passwort falsch'; }
+  });
   const f = $('fIntro'), b = $('bStart');
   const ready = () => { const ok = app.ready && $('iConsent').checked && f.nails.value !== ''; b.disabled = !ok; b.textContent = app.ready ? 'Simulation starten' : 'Modell wird geladen …'; };
   f.addEventListener('change', ready);
@@ -127,11 +138,12 @@ function start() {
   app.setBoneGlass(false);
   if (app.femur.open) app.femur.toggle(false);
   try { S.prior = +(localStorage.getItem(DEVICE_KEY) || 0); } catch (e) { S.prior = null; }
-  S.phase = 'task';
-  S.t0 = performance.now();
   closeScreen();
   document.body.classList.add('task');
   taskPanel();
+  // the short introduction first; nothing can be changed meanwhile, the time starts after it
+  S.phase = 'tour';
+  tour(0, STUDY_TOUR, () => { S.phase = 'task'; S.t0 = performance.now(); });
 }
 
 function taskPanel() {
@@ -149,6 +161,7 @@ function taskPanel() {
 }
 
 function confirmEnd() {
+  if (S.phase !== 'task') return;
   const st = app.implant.state;
   const miss = [];
   if (st.nail < 0.999) miss.push('der Nagel ist nicht ganz eingeschoben');
@@ -222,6 +235,7 @@ function buildRecord() {
     zerklage_fasst_beide_fragmente: app.cer.pass >= 0.999 && cerclageGrip(app.fx, app.cer.z) >= 0.5,
     zerklage_haelt_reposition: !!app.cer.hold, zerklage_fixiert_verkuerzung: !!app.cer.hold && app.red.T < fracture(app.fx).REF.T - 3,
     versuch_komplett: st.nail >= 0.999 && st.blade >= 0.999,
+    sprache: (window.getLang && window.getLang()) || 'de',
     frueher_benutzt: S.answers.used_before, vorherige_versuche_dieser_browser: S.prior, feedback: S.answers.feedback || '',
     ...Object.fromEntries(LIKERT.map(([k]) => ['likert_' + k, S.answers[k]])),
   };
@@ -326,7 +340,7 @@ function result() {
     </div>
     <button type="button" class="wide primary" id="bPractice">Weiter zum freien Üben (alle Funktionen)</button>
     <button type="button" class="wide" id="bNext">Nächste Person</button>`;
-  $('bPractice').addEventListener('click', () => { try { location.hash = 'ueben'; location.reload(); } catch (e) { /* ignore */ } });
+  $('bPractice').addEventListener('click', () => { try { sessionStorage.setItem('cbs-admin', '0'); } catch (e) { /* ignore */ } try { location.hash = 'ueben'; location.reload(); } catch (e) { /* ignore */ } });
   $('tMine').addEventListener('click', () => toggle('mine'));
   $('tSol').addEventListener('click', () => toggle('sol'));
   $('bNext').addEventListener('click', () => { try { location.reload(); } catch (e) { /* ignore */ } });
@@ -415,7 +429,7 @@ function solPanel() {
 // ---------- evaluation view (#auswertung): all records, copy as CSV for Excel ----------
 const COLS = () => Object.keys(buildBlank());
 function buildBlank() {
-  return { id: 0, version: 0, datum: 0, fraktur: 0, einwilligung: 0, naegel_kategorie: 0, naegel_stufe: 0, zeit_gesamt_s: 0, zeit_erste_aktion_s: 0, zeit_erstes_bild_s: 0, zeit_erster_draht_s: 0, zeit_nagel_drin_s: 0, zeit_klinge_drin_s: 0, roentgenbilder: 0, durchleuchtung_s: 0, dosisindex_rel: 0, ideal_ap_genutzt: 0, ideal_axial_genutzt: 0, aktionen_cbogen: 0, aktionen_reposition: 0, aktionen_implantat: 0, eintritt_ml_mm: 0, eintritt_ap_mm: 0, draht1_neu_gesetzt: 0, draht1_kortikalis_perforiert: 0, draht2_neu_gesetzt: 0, draht2_min_abstand_subchondral_mm: 0, draht2_perforiert: 0, nagel_komplett: 0, nagelende_unter_trochanterspitze_mm: 0, klinge_komplett: 0, klingenlaenge_mm: 0, tad_mm: 0, zone_ap: 0, zone_axial: 0, klinge_inferior_mm: 0, klinge_anterior_mm: 0, klinge_abstand_subchondral_mm: 0, klinge_perforiert: 0, repo_ccd_grad: 0, repo_rotation_grad: 0, repo_verkuerzung_mm: 0, repo_medialisierung_mm: 0, repo_durchhang_mm: 0, repo_antekurvation_grad: 0, nageltyp: 0, distal_verriegelt: 0, kugelspiess_ventral_mm: 0, kugelspiess_lateral_mm: 0, zeit_erster_kugelspiess_s: 0, zerklage_herumgefuehrt: 0, zerklage_gespannt: 0, zerklage_am_ende_gespannt: 0, zerklage_hoehe_zur_frakturmitte_mm: 0, zerklage_fasst_beide_fragmente: 0, zerklage_haelt_reposition: 0, zerklage_fixiert_verkuerzung: 0, versuch_komplett: 0, frueher_benutzt: 0, feedback: 0, vorherige_versuche_dieser_browser: 0, likert_q1: 0, likert_q2: 0, likert_q3: 0, likert_q4: 0, likert_q5: 0, verdacht_wiederholung: 0 };
+  return { id: 0, version: 0, datum: 0, fraktur: 0, einwilligung: 0, naegel_kategorie: 0, naegel_stufe: 0, zeit_gesamt_s: 0, zeit_erste_aktion_s: 0, zeit_erstes_bild_s: 0, zeit_erster_draht_s: 0, zeit_nagel_drin_s: 0, zeit_klinge_drin_s: 0, roentgenbilder: 0, durchleuchtung_s: 0, dosisindex_rel: 0, ideal_ap_genutzt: 0, ideal_axial_genutzt: 0, aktionen_cbogen: 0, aktionen_reposition: 0, aktionen_implantat: 0, eintritt_ml_mm: 0, eintritt_ap_mm: 0, draht1_neu_gesetzt: 0, draht1_kortikalis_perforiert: 0, draht2_neu_gesetzt: 0, draht2_min_abstand_subchondral_mm: 0, draht2_perforiert: 0, nagel_komplett: 0, nagelende_unter_trochanterspitze_mm: 0, klinge_komplett: 0, klingenlaenge_mm: 0, tad_mm: 0, zone_ap: 0, zone_axial: 0, klinge_inferior_mm: 0, klinge_anterior_mm: 0, klinge_abstand_subchondral_mm: 0, klinge_perforiert: 0, repo_ccd_grad: 0, repo_rotation_grad: 0, repo_verkuerzung_mm: 0, repo_medialisierung_mm: 0, repo_durchhang_mm: 0, repo_antekurvation_grad: 0, nageltyp: 0, distal_verriegelt: 0, kugelspiess_ventral_mm: 0, kugelspiess_lateral_mm: 0, zeit_erster_kugelspiess_s: 0, zerklage_herumgefuehrt: 0, zerklage_gespannt: 0, zerklage_am_ende_gespannt: 0, zerklage_hoehe_zur_frakturmitte_mm: 0, zerklage_fasst_beide_fragmente: 0, zerklage_haelt_reposition: 0, zerklage_fixiert_verkuerzung: 0, versuch_komplett: 0, sprache: 0, frueher_benutzt: 0, feedback: 0, vorherige_versuche_dieser_browser: 0, likert_q1: 0, likert_q2: 0, likert_q3: 0, likert_q4: 0, likert_q5: 0, verdacht_wiederholung: 0 };
 }
 function csv(rows) {
   const cols = COLS();
@@ -450,7 +464,7 @@ function practiceBanner() {
   b.id = 'practiceBar';
   b.innerHTML = '<span>Übungsmodus – alle Funktionen frei, nichts wird gespeichert</span><button type="button" id="bTour">Funktionen zeigen</button><button type="button" id="bLast">Mein Studienversuch</button><button type="button" id="bNewRun">Neue Teilnahme</button>';
   document.body.append(b);
-  $('bNewRun').addEventListener('click', () => { try { history.replaceState(null, '', location.pathname + location.search); location.reload(); } catch (e) { /* ignore */ } });
+  $('bNewRun').addEventListener('click', () => { try { sessionStorage.removeItem('cbs-admin'); } catch (e) { /* ignore */ } try { history.replaceState(null, '', location.pathname + location.search); location.reload(); } catch (e) { /* ignore */ } });
   $('bTour').addEventListener('click', () => tour(0));
   $('bLast').addEventListener('click', () => overview(false));
   if (!lastRecord()) $('bLast').hidden = true;
@@ -465,7 +479,7 @@ function overview(thenTour) {
     <h2>Ihr Studienversuch im Überblick</h2>
     <p class="note">So haben Sie die Studienaufgabe gelöst (${esc(r.fraktur)}, ${esc(r.datum)}). Die Daten bleiben auf diesem Gerät; im Übungsmodus wird nichts mehr gespeichert.</p>
     ${summaryHtml(r)}
-    ${r.feedback ? `<h4>Ihr Feedback</h4><p class="note">${esc(r.feedback)}</p>` : ''}
+    ${r.feedback ? `<h4>Ihr Feedback</h4><p class="note" translate="no">${esc(r.feedback)}</p>` : ''}
     <div class="go"><button type="button" class="primary" id="bOvGo">${thenTour ? 'Weiter: die Übungsfunktionen kennenlernen' : 'Schließen'}</button>${thenTour ? '<button type="button" id="bOvSkip">Gleich frei üben</button>' : ''}</div>`);
   $('bOvGo').addEventListener('click', () => { closeScreen(); if (thenTour) tour(0); });
   if (thenTour) $('bOvSkip').addEventListener('click', closeScreen);
@@ -486,13 +500,23 @@ const TOUR = [
   { el: '#btnContrast', tab: 'imp', t: 'Zement mit Kontrastmittel-Test', x: 'Nach dem Einschlagen der Klinge: erst Kontrastmittel über die Klinge geben. Läuft es ins Gelenk (etwa weil der Führungsdraht den Kopf perforiert hat), nicht augmentieren. Sonst Zement, empfohlen 3 ml, höchstens 6 ml, mindestens 6 mm Abstand zur Gelenkfläche. Ein Austritt ins Gelenk wird angezeigt und im Röntgenbild sichtbar.' },
   { el: '#pane-imp', tab: 'imp', t: 'Nagel und Musterlösung', x: 'Hier wählen Sie kurzen oder langen Nagel, Klingenlänge (70–130 mm), die distale Verriegelung und „Musterlösung einsetzen“, die Reposition und Implantat ideal setzt.' },
   { el: '#checks', t: 'Bildkontrolle', x: 'Rechts bewertet der Simulator laufend Bildeinstellung, Reposition, Eintrittspunkt, TAD, Klingenlage und Zement – grün, gelb, rot.' },
-  { el: '#tabs', tab: 'learn', t: 'Lernen, Fall aus Bildern, CT-Import', x: 'Im Reiter „Lernen“ stehen zu jeder Fraktur Verlauf, Muskelzüge, Reposition und Implantat mit Literatur. „Fall aus Bildern“ und „CT-Import“ bauen eigene Fälle.' },
+  { el: '#tabs', tab: 'learn', t: 'Lernen', x: 'Im Reiter „Lernen“ stehen zu jeder Fraktur Verlauf, Muskelzüge, Reposition und Implantat mit Literatur.' },
   { t: 'Viel Spaß beim Üben', x: 'Die Einführung können Sie oben mit „Funktionen zeigen“ jederzeit wieder öffnen, Ihren Studienversuch mit „Mein Studienversuch“.' },
 ];
-let tourBox = null, tourPop = null, tourI = 0;
-function tourEnd() { if (tourBox) tourBox.remove(); if (tourPop) tourPop.remove(); tourBox = tourPop = null; window.removeEventListener('resize', tourPlace); }
+// short introduction before the study attempt (the time starts afterwards)
+const STUDY_TOUR = [
+  { t: 'Kurze Einführung', x: 'In sechs Schritten die wichtigsten Bedienelemente. Die Zeit für den Versuch startet erst danach.' },
+  { el: '#btnShot', t: 'Röntgen', x: 'Einzelbild mit der Leertaste oder diesem Knopf. Durchleuchten: Taste F gedrückt halten. Bilder und Durchleuchtungszeit werden gezählt.' },
+  { el: '#v3d', t: 'C-Bogen mit der Maus', x: 'Orange Schiene am Bogen ziehen = Orbital, grüner Ring am Boden = Schwenk, violetter Ring am Schlitten = Angulation, Wagen ziehen = verschieben (Shift: quer, Alt: Höhe). Oben rechts wechseln Sie den Blickwinkel auf den OP-Saal.' },
+  { el: '#pane-carm', tab: 'carm', t: 'Oder mit den Schiebereglern', x: 'Alle Bewegungen gehen auch hier, in denselben Farben. Tastatur: ←/→ Orbital, ↑/↓ längs, Q/E Schwenk, Bild↑/Bild↓ Höhe.' },
+  { el: '#monitors', t: 'Röntgenbild drehen', x: 'Im Bild klicken und ziehen dreht es wie an der Konsole, Doppelklick stellt es zurück. Die Bilder erscheinen je nach Strahlrichtung auf Monitor 1 (a.p.) oder Monitor 2 (axial).' },
+  { el: '#tabs', tab: 'red', t: 'Reposition und Nagel', x: 'Reiter „Reposition“: Zug, Rotation, Kugelspieße und Zerklage. Reiter „Nagel“: Eintrittspunkt, Drähte, Nagel und Klinge in nummerierten Schritten. Ist ein Schritt gesperrt, steht dort, was vorher nötig ist.' },
+  { el: '#bEnd', t: 'Abgeben', x: 'Wenn Sie fertig sind: „Versuch beenden“. Danach folgen kurze Fragen, dann Ihr Ergebnis und die Musterlösung.' },
+];
+let tourBox = null, tourPop = null, tourI = 0, curTour = TOUR, onTourEnd = null;
+function tourEnd() { if (tourBox) tourBox.remove(); if (tourPop) tourPop.remove(); tourBox = tourPop = null; window.removeEventListener('resize', tourPlace); const f = onTourEnd; onTourEnd = null; if (f) f(); }
 function tourPlace() {
-  const st = TOUR[tourI]; if (!tourPop) return;
+  const st = curTour[tourI]; if (!tourPop) return;
   const el = st.el && document.querySelector(st.el);
   const r = el && el.getClientRects().length ? el.getBoundingClientRect() : null;
   const W = innerWidth, H = innerHeight, pw = Math.min(360, W - 24);
@@ -505,21 +529,24 @@ function tourPlace() {
   let left = Math.min(Math.max(12, r.left), W - pw - 12);
   tourPop.style.left = left + 'px'; tourPop.style.top = top + 'px';
 }
-function tour(i) {
-  tourI = Math.max(0, Math.min(TOUR.length - 1, i));
+function tour(i, list, onEnd) {
+  if (list) { curTour = list; onTourEnd = onEnd || null; } else if (i === 0 && !tourBox) { curTour = TOUR; onTourEnd = null; }
+  const TOUR_ = curTour;
+  tourI = Math.max(0, Math.min(TOUR_.length - 1, i));
   if (!tourBox) {
     tourBox = document.createElement('div'); tourBox.id = 'tourBox';
     tourPop = document.createElement('div'); tourPop.id = 'tourPop';
     document.body.append(tourBox, tourPop);
     window.addEventListener('resize', tourPlace);
   }
-  const st = TOUR[tourI];
+  const st = TOUR_[tourI];
   if (st.tab) { const b = document.querySelector(`#tabs [data-tab="${st.tab}"]`); if (b) b.click(); }
   const el = st.el && document.querySelector(st.el);
   if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-  tourPop.innerHTML = `<div class="tstep">${tourI + 1} / ${TOUR.length}</div><h4>${st.t}</h4><p>${st.x}</p>
-    <div class="go">${tourI > 0 ? '<button type="button" id="tBack">Zurück</button>' : ''}<button type="button" class="primary" id="tNext">${tourI === TOUR.length - 1 ? 'Los geht’s' : 'Weiter'}</button>${tourI < TOUR.length - 1 ? '<button type="button" id="tSkip">Überspringen</button>' : ''}</div>`;
-  $('tNext').addEventListener('click', () => (tourI === TOUR.length - 1 ? tourEnd() : tour(tourI + 1)));
+  const last = tourI === TOUR_.length - 1;
+  tourPop.innerHTML = `<div class="tstep">${tourI + 1} / ${TOUR_.length}</div><h4>${st.t}</h4><p>${st.x}</p>
+    <div class="go">${tourI > 0 ? '<button type="button" id="tBack">Zurück</button>' : ''}<button type="button" class="primary" id="tNext">${last ? (TOUR_ === STUDY_TOUR ? 'Los geht’s – Zeit startet' : 'Los geht’s') : 'Weiter'}</button>${!last ? '<button type="button" id="tSkip">Überspringen</button>' : ''}</div>`;
+  $('tNext').addEventListener('click', () => (last ? tourEnd() : tour(tourI + 1)));
   if ($('tBack')) $('tBack').addEventListener('click', () => tour(tourI - 1));
   if ($('tSkip')) $('tSkip').addEventListener('click', tourEnd);
   requestAnimationFrame(tourPlace);

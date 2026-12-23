@@ -36,7 +36,8 @@ export function initUI(app) {
   // ---------- tabs ----------
   const TABS = STUDY ? [['carm', 'C-Bogen'], ['red', 'Reposition'], ['imp', 'Nagel'], ['view', 'Bild']] : [['carm', 'C-Bogen'], ['red', 'Reposition'], ['imp', 'Nagel'], ['view', 'Ansicht & Bild'], ['learn', 'Lernen'], ['case', 'Fall aus Bildern'], ['ct', 'CT-Import']];
   const panes = {};
-  for (const [id, label] of TABS) {
+  // own models from images or CT only for the admin (password at the start)
+  for (const [id, label] of TABS.filter(([id]) => (id !== 'case' && id !== 'ct') || window.ADMIN)) {
     const b = h('button', { type: 'button', 'data-tab': id, onclick: () => show(id) }, label);
     $('tabs').append(b);
     panes[id] = h('div', { class: 'pane', id: 'pane-' + id });
@@ -326,7 +327,8 @@ export function initUI(app) {
   if (!STUDY) panes.learn.append(learnFx, learnContent());
 
   // ---------- CT import (development) ----------
-  if (!STUDY) { initImageCase(panes.case, app); initCTImport(panes.ct); }
+  if (!STUDY && panes.case) initImageCase(panes.case, app);
+  if (!STUDY && panes.ct) initCTImport(panes.ct);
 
   // ---------- camera presets ----------
   const cams = {
